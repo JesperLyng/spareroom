@@ -6,19 +6,23 @@ sidecar. It stores only encrypted restic blobs and can't read them.
 ## Test setup (LAN)
 
 ```bash
-sudo ./bootstrap.sh
-docker compose logs -f rest-server
+sudo bash ./bootstrap.sh
+# create your user (the vault stores repos per authenticated user):
+sudo apt install -y apache2-utils
+sudo htpasswd -B -c /srv/spareroom/.htpasswd jesper
+docker compose up -d   # picks up the new htpasswd
 ```
 
-Clients point restic at `rest:http://<node-ip>:8000/`.
+Clients point restic at `rest:http://jesper@<node-ip>:8000/` (restic will
+prompt for the password).
 
 ## Production hardening
 
-1. **Per-member auth** — drop `--no-auth` from `OPTS` and create users:
-   ```bash
-   docker exec -it spareroom-vault sh -c "htpasswd -B /data/.htpasswd <name>"
-   ```
-   Each member's repo then lives at `rest:http://<name>@<node>:8000/<name>/`.
+1. **Auth is on by default** — the official image enables basic auth and
+   loads `/data/.htpasswd`. Add each member with
+   `sudo htpasswd -B /srv/spareroom/.htpasswd <name>` and restart
+   (`docker compose up -d`). Each member's repo lives at
+   `rest:http://<name>@<node>:8000/<name>/`.
 2. **Network binding** — replace `ports: - "8000:8000"` with
    `- "<wireguard-ip>:8000:8000"` so the vault is only reachable over the
    mesh VPN. Never port-forward it to the internet.

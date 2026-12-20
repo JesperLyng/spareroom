@@ -1,5 +1,3 @@
-version: "3.8"
-
 # Spareroom node: an append-only restic vault bound to the LAN/WireGuard
 # interface only. Storage lives in /srv/spareroom on the host.
 
@@ -13,13 +11,17 @@ services:
       # "<wireguard-ip>:8000:8000" so the vault is unreachable from LAN/ISP.
       - "8000:8000"
     environment:
-      # Append-only: clients cannot delete repo history. Flip to per-member
-      # auth in production (see README).
-      OPTS: "--append-only --no-auth --prometheus"
+      # The official image enables basic auth by default and loads
+      # /data/.htpasswd (created on the host at /srv/spareroom/.htpasswd).
+      # Append-only: clients cannot delete repo history.
+      OPTS: "--append-only"
     volumes:
       - /srv/spareroom:/data
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8000/"]
+      # With auth on, every unauthenticated probe returns 401 - that
+      # proves the server is alive and answering. -q would suppress the
+      # header we grep for, so it must stay off.
+      test: ["CMD-SHELL", "wget -O /dev/null http://localhost:8000/ 2>&1 | grep -q 401"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -33,7 +35,7 @@ services:
     depends_on:
       - rest-server
     volumes:
-      - /srv/spareroom:/data:ro
+      - /srv/spareroom:/data
       - ./heartbeat:/scripts:ro
     entrypoint: ["/bin/sh", "/scripts/heartbeat.sh"]
     environment:

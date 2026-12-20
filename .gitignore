@@ -1,3 +1,4 @@
 client/spareroom.env
+client/spareroom.env.ps1
 *.key
 .env

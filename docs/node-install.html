@@ -94,7 +94,10 @@ cd SpareRoom/node</pre>
   <label class="chk"><input type="checkbox" data-step><span>SpareRoom folder is on the machine</span></label>
 
   <h2 class="step"><span class="num">3</span> Run the bootstrap script</h2>
-  <pre><button class="copy">Copy</button>sudo ./bootstrap.sh</pre>
+  <pre><button class="copy">Copy</button>sudo bash ./bootstrap.sh</pre>
+  <p class="note">If you prefer, <code class="inline">chmod +x bootstrap.sh</code>
+  once and then it's simply <code class="inline">sudo ./bootstrap.sh</code> —
+  both do the same thing.</p>
   <p>This installs Docker if it's missing, creates the storage folder
   <code class="inline">/srv/spareroom</code>, and starts the vault. At the end it
   prints the address of your spare room, something like
