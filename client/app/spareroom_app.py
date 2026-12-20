@@ -50,14 +50,18 @@ def load_env_file():
             continue
         text = f.read_text(encoding="utf-8", errors="replace")
         for line in text.splitlines():
-            # sh:   export RESTIC_REPOSITORY="..."
-            # ps1:  $env:RESTIC_REPOSITORY = "..."
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue  # comments (incl. commented examples) never win
             m = re.search(
                 r'(?:export\s+)?(?:\$env:)?RESTIC_[A-Z_]+\s*[=]\s*"([^"]*)"', line)
             if m:
                 var = re.search(r"RESTIC_[A-Z_]+", line)
                 if var:
-                    os.environ[var.group(0)] = m.group(1)
+                    val = m.group(1)
+                    if "$HOME" in val or val.startswith("~"):
+                        val = os.path.expanduser(val.replace("$HOME", "~"))
+                    os.environ[var.group(0)] = val
         return f.name
     return None
 
