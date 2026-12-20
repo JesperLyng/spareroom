@@ -23,23 +23,32 @@ On the **node** (Ubuntu box):
 
 ```bash
 cd node
-sudo ./bootstrap.sh          # installs docker if needed, sets up /srv/spareroom
+sudo bash ./bootstrap.sh          # installs docker if needed, sets up /srv/spareroom
+
+# create member accounts (auth is on by default in the rest-server image):
+sudo apt install -y apache2-utils
+sudo htpasswd -B -c /srv/spareroom/.htpasswd jesper
 docker compose up -d
 ```
 
 On the **client** (laptop), with restic installed:
 
 ```bash
-cp client/spareroom.env.example client/spareroom.env   # edit REPOSITORY URL
-export SPAREROOM_ENV=client/spareroom.env
+cp client/spareroom.env.example client/spareroom.env   # or spareroom.env.ps1 on Windows
+# edit it: URL must be rest:http://<name>:PASSWORD@<node-ip>:8000/<name>/
+openssl rand -base64 32 > ~/.spareroom.key            # the data key; back it up offline!
+
 client/spareroom.sh init
 client/spareroom.sh backup ~/Documents
 client/spareroom.sh snapshots
 client/spareroom.sh restore latest /tmp/restore-test
 ```
 
-In production: enable auth (see `node/README.md`), run both machines on
-Tailscale, and point the repository at the tailnet IP.
+On Windows use `client/spareroom.ps1` the same way
+(see `docs/node-install.html` for the full walkthrough).
+
+In production: run both machines on Tailscale, point the repository at the
+tailnet IP, and bind the vault's `ports:` entry to the VPN address only.
 
 ## Rules of the house
 

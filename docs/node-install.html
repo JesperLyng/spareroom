@@ -64,7 +64,8 @@
   <header class="hero">
     <h1>🛏️ Spareroom — Node Setup</h1>
     <p>Turn a mini PC into a spare room: a small always-on machine that
-    safely keeps encrypted spare copies of your friends' data.</p>
+    safely keeps encrypted spare copies of your friends' data.
+    Follows the exact path tested on a live laptop ↔ Ubuntu vault.</p>
   </header>
 
   <div>
@@ -72,7 +73,7 @@
       <strong>Setup progress</strong>
       <span class="muted" id="pct">0% complete</span>
     </div>
-    <progress id="bar" max="7" value="0"></progress>
+    <progress id="bar" max="8" value="0"></progress>
   </div>
 
   <p class="tip"><strong>What you need:</strong> an Intel N100/N150 mini PC
@@ -90,14 +91,13 @@
   <pre><button class="copy">Copy</button>git clone https://github.com/YOUR-USER/SpareRoom.git
 cd SpareRoom/node</pre>
   <p class="note">No git on the machine yet? <code class="inline">sudo apt install git</code> first —
-  or just download the repository as a ZIP from the project page and unpack it.</p>
+  or just download the repository as a ZIP from the project page and unpack it.
+  If you get "Permission denied" running a script, use
+  <code class="inline">sudo bash ./bootstrap.sh</code> instead — same thing.</p>
   <label class="chk"><input type="checkbox" data-step><span>SpareRoom folder is on the machine</span></label>
 
   <h2 class="step"><span class="num">3</span> Run the bootstrap script</h2>
   <pre><button class="copy">Copy</button>sudo bash ./bootstrap.sh</pre>
-  <p class="note">If you prefer, <code class="inline">chmod +x bootstrap.sh</code>
-  once and then it's simply <code class="inline">sudo ./bootstrap.sh</code> —
-  both do the same thing.</p>
   <p>This installs Docker if it's missing, creates the storage folder
   <code class="inline">/srv/spareroom</code>, and starts the vault. At the end it
   prints the address of your spare room, something like
@@ -107,11 +107,25 @@ cd SpareRoom/node</pre>
   <h2 class="step"><span class="num">4</span> Check the vault is awake</h2>
   <pre><button class="copy">Copy</button>docker compose ps
 docker compose logs --tail 20 rest-server</pre>
-  <p>You should see <code class="inline">spareroom-vault</code> as <em>running</em>
-  and a startup message in the logs.</p>
-  <label class="chk"><input type="checkbox" data-step><span>Vault shows as running</span></label>
+  <p>You should see <code class="inline">spareroom-vault</code> and
+  <code class="inline">spareroom-heartbeat</code> both <em>Up</em>. The vault shows
+  <em>(health: starting)</em> for the first half minute, then <em>(healthy)</em>.</p>
+  <label class="chk"><input type="checkbox" data-step><span>Both containers Up, vault healthy</span></label>
 
-  <h2 class="step"><span class="num">5</span> Join the group network</h2>
+  <h2 class="step"><span class="num">5</span> Create member accounts</h2>
+  <p>The vault only accepts known members, so create a login for each person
+  who will store their spare copies with you:</p>
+  <pre><button class="copy">Copy</button>sudo apt install -y apache2-utils
+sudo htpasswd -B -c /srv/spareroom/.htpasswd &lt;name&gt;
+# add more members later without the -c:
+sudo htpasswd -B /srv/spareroom/.htpasswd &lt;other-name&gt;
+docker compose up -d</pre>
+  <p class="note">Pick a simple alphanumeric password (letters and digits only)
+  — it will be pasted into a URL later, where characters like
+  <code class="inline">@ : / #</code> cause trouble.</p>
+  <label class="chk"><input type="checkbox" data-step><span>Member accounts created, vault restarted</span></label>
+
+  <h2 class="step"><span class="num">6</span> Join the group network</h2>
   <p>Install the group's VPN (ask whoever invited you for an invite link).
   This lets friends reach your spare room securely, without opening anything
   up to the internet.</p>
@@ -119,7 +133,7 @@ docker compose logs --tail 20 rest-server</pre>
 sudo tailscale up</pre>
   <label class="chk"><input type="checkbox" data-step><span>Machine is connected to the group VPN</span></label>
 
-  <h2 class="step"><span class="num">6</span> Lock the vault to the group network</h2>
+  <h2 class="step"><span class="num">7</span> Lock the vault to the group network</h2>
   <p>Open <code class="inline">docker-compose.yml</code> and change the ports
   line so only the VPN can reach it:</p>
   <pre>ports:
@@ -129,11 +143,44 @@ sudo tailscale up</pre>
   <pre><button class="copy">Copy</button>docker compose up -d</pre>
   <label class="chk"><input type="checkbox" data-step><span>Vault only reachable over the VPN</span></label>
 
-  <h2 class="step"><span class="num">7</span> Tell the group you're ready</h2>
-  <p>Send your VPN address to the group. Friends will add your spare room as
-  a backup target from their own machines. You're done — the machine can now
-  sit quietly on a shelf, doing its job.</p>
-  <label class="chk"><input type="checkbox" data-step><span>Group has my address &amp; first backup arrived</span></label>
+  <h2 class="step"><span class="num">8</span> Tell the group you're ready</h2>
+  <p>Send each member their login and your vault address. Members set up their
+  own machines with the client scripts in the
+  <code class="inline">client/</code> folder; their backups will appear under
+  <code class="inline">/srv/spareroom/&lt;name&gt;/</code>. You're done — the
+  machine can now sit quietly on a shelf, doing its job.</p>
+  <label class="chk"><input type="checkbox" data-step><span>First member backup arrived in my spare room</span></label>
+
+  <h2>Client side (for members)</h2>
+  <p>On your own computer (Windows shown; Mac/Linux uses
+  <code class="inline">client/spareroom.sh</code> the same way):</p>
+  <pre><button class="copy">Copy</button>winget install restic.restic   # install restic first
+cd SpareRoom\client
+Copy-Item spareroom.env.ps1.example spareroom.env.ps1   # then edit it</pre>
+  <p>Two secrets, two jobs — the address line carries both:</p>
+  <pre># spareroom.env.ps1
+$env:RESTIC_REPOSITORY = "rest:http://&lt;name&gt;:PASSWORD@&lt;vault-address&gt;:8000/&lt;name&gt;/"
+$env:RESTIC_PASSWORD_FILE = "$HOME\.spareroom.key"</pre>
+  <ul>
+    <li><strong>Door key</strong> — your member password, in the URL. restic
+    never asks for it, so it must be right or you get
+    <em>401 Unauthorized</em>.</li>
+    <li><strong>Data key</strong> — a long random string in
+    <code class="inline">.spareroom.key</code>. This encrypts your data. Keep
+    an offline copy (paper or password manager): <strong>losing it loses all
+    backups</strong>.</li>
+    <li>The URL path <code class="inline">/&lt;name&gt;/</code> is required —
+    without it, backups land in the wrong place.</li>
+  </ul>
+  <pre><button class="copy">Copy</button># generate the data key:
+openssl rand -base64 32 | Out-File -Encoding ascii $HOME\.spareroom.key
+
+.\spareroom.ps1 init                 # first time only
+.\spareroom.ps1 backup $HOME\Documents
+.\spareroom.ps1 snapshots            # list what's stored
+.\spareroom.ps1 restore latest $HOME\Downloads\restore-test   # drill!</pre>
+  <p class="tip">A backup isn't real until it comes back. After your first
+  backup, restore something and compare it. Repeat quarterly.</p>
 
   <p class="muted" style="margin-top:2.5rem">Spareroom is a mutual-aid backup
   project: everyone keeps a spare copy of each other's data, encrypted so
