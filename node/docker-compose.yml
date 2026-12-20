@@ -1,0 +1,40 @@
+version: "3.8"
+
+# Spareroom node: an append-only restic vault bound to the LAN/WireGuard
+# interface only. Storage lives in /srv/spareroom on the host.
+
+services:
+  rest-server:
+    image: restic/rest-server:latest
+    container_name: spareroom-vault
+    restart: unless-stopped
+    ports:
+      # LAN test: bind on all interfaces. For production replace with
+      # "<wireguard-ip>:8000:8000" so the vault is unreachable from LAN/ISP.
+      - "8000:8000"
+    environment:
+      # Append-only: clients cannot delete repo history. Flip to per-member
+      # auth in production (see README).
+      OPTS: "--append-only --no-auth --prometheus"
+    volumes:
+      - /srv/spareroom:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Heartbeat: records "last fresh backup" per member repo, so the group can
+  # see at a glance whether everyone's spare copy is current.
+  heartbeat:
+    image: alpine:3.20
+    container_name: spareroom-heartbeat
+    restart: unless-stopped
+    depends_on:
+      - rest-server
+    volumes:
+      - /srv/spareroom:/data:ro
+      - ./heartbeat:/scripts:ro
+    entrypoint: ["/bin/sh", "/scripts/heartbeat.sh"]
+    environment:
+      INTERVAL_SECONDS: "300"

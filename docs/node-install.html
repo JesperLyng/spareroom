@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Spareroom — Setting up a spare-room machine</title>
+<style>
+  :root {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #1f2937;
+    background: #f6f7fb;
+    line-height: 1.6;
+  }
+  body { margin: 0; }
+  main { max-width: 780px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  header.hero {
+    background: linear-gradient(135deg, #1e3a5f, #27548d);
+    color: #fff; border-radius: 16px; padding: 2rem; margin-bottom: 2rem;
+  }
+  h1 { margin: 0 0 .35rem; font-size: 1.9rem; }
+  .hero p { margin: 0; opacity: .9; }
+  h2.step {
+    display: flex; align-items: center; gap: .75rem; font-size: 1.15rem;
+    margin: 2.5rem 0 .75rem;
+  }
+  .num {
+    background: #27548d; color: #fff; border-radius: 50%;
+    width: 1.7rem; height: 1.7rem; display: inline-flex;
+    align-items: center; justify-content: center; font-size: .95rem; flex: none;
+  }
+  h2.done .num { background: #16a34a; }
+  pre {
+    background: #0f172a; color: #e2e8f0; border-radius: 10px;
+    padding: .9rem 1rem; overflow-x: auto; font-size: .85rem; position: relative;
+  }
+  code.inline { background: #e5e7eb; border-radius: 5px; padding: .1rem .35rem; font-size: .9em; }
+  .copy {
+    position: absolute; top: .5rem; right: .5rem; background: #334155;
+    color: #cbd5e1; border: none; border-radius: 6px; padding: .25rem .6rem;
+    font-size: .75rem; cursor: pointer;
+  }
+  .copy:hover { background: #475569; }
+  .note {
+    background: #fef9c3; border-left: 4px solid #eab308;
+    border-radius: 8px; padding: .75rem 1rem; margin: 1rem 0; font-size: .95rem;
+  }
+  .tip {
+    background: #dcfce7; border-left: 4px solid #16a34a;
+    border-radius: 8px; padding: .75rem 1rem; margin: 1rem 0; font-size: .95rem;
+  }
+  label.chk {
+    display: flex; gap: .6rem; align-items: flex-start; cursor: pointer;
+    padding: .5rem .75rem; border-radius: 8px; background: #fff;
+    border: 1px solid #e5e7eb; margin: .5rem 0;
+  }
+  label.chk input { margin-top: .3rem; }
+  progress { width: 100%; height: 10px; margin-bottom: 1.5rem; }
+  .muted { color: #6b7280; font-size: .9rem; }
+  a { color: #27548d; }
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <h1>🛏️ Spareroom — Node Setup</h1>
+    <p>Turn a mini PC into a spare room: a small always-on machine that
+    safely keeps encrypted spare copies of your friends' data.</p>
+  </header>
+
+  <div>
+    <div style="display:flex; justify-content:space-between;">
+      <strong>Setup progress</strong>
+      <span class="muted" id="pct">0% complete</span>
+    </div>
+    <progress id="bar" max="7" value="0"></progress>
+  </div>
+
+  <p class="tip"><strong>What you need:</strong> an Intel N100/N150 mini PC
+  (the group's standard hardware), its power supply, a network cable or Wi-Fi,
+  and about 30 minutes. Everything below runs on the machine itself.</p>
+
+  <h2 class="step"><span class="num">1</span> Install Debian or Ubuntu</h2>
+  <p>Download the latest <strong>Debian 13</strong> or <strong>Ubuntu LTS</strong>
+  and write it to a USB stick. Boot the mini PC from it and install with the
+  defaults. Give the machine a name you'll recognize, like
+  <code class="inline">spareroom-mikkel</code>.</p>
+  <label class="chk"><input type="checkbox" data-step><span>OS installed, machine boots to it</span></label>
+
+  <h2 class="step"><span class="num">2</span> Open a terminal and get the Spareroom files</h2>
+  <pre><button class="copy">Copy</button>git clone https://github.com/YOUR-USER/SpareRoom.git
+cd SpareRoom/node</pre>
+  <p class="note">No git on the machine yet? <code class="inline">sudo apt install git</code> first —
+  or just download the repository as a ZIP from the project page and unpack it.</p>
+  <label class="chk"><input type="checkbox" data-step><span>SpareRoom folder is on the machine</span></label>
+
+  <h2 class="step"><span class="num">3</span> Run the bootstrap script</h2>
+  <pre><button class="copy">Copy</button>sudo ./bootstrap.sh</pre>
+  <p>This installs Docker if it's missing, creates the storage folder
+  <code class="inline">/srv/spareroom</code>, and starts the vault. At the end it
+  prints the address of your spare room, something like
+  <code class="inline">http://192.168.1.50:8000/</code> — write it down.</p>
+  <label class="chk"><input type="checkbox" data-step><span>Bootstrap finished and printed an address</span></label>
+
+  <h2 class="step"><span class="num">4</span> Check the vault is awake</h2>
+  <pre><button class="copy">Copy</button>docker compose ps
+docker compose logs --tail 20 rest-server</pre>
+  <p>You should see <code class="inline">spareroom-vault</code> as <em>running</em>
+  and a startup message in the logs.</p>
+  <label class="chk"><input type="checkbox" data-step><span>Vault shows as running</span></label>
+
+  <h2 class="step"><span class="num">5</span> Join the group network</h2>
+  <p>Install the group's VPN (ask whoever invited you for an invite link).
+  This lets friends reach your spare room securely, without opening anything
+  up to the internet.</p>
+  <pre><button class="copy">Copy</button>curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up</pre>
+  <label class="chk"><input type="checkbox" data-step><span>Machine is connected to the group VPN</span></label>
+
+  <h2 class="step"><span class="num">6</span> Lock the vault to the group network</h2>
+  <p>Open <code class="inline">docker-compose.yml</code> and change the ports
+  line so only the VPN can reach it:</p>
+  <pre>ports:
+  - "100.x.y.z:8000:8000"   # use YOUR machine's VPN address</pre>
+  <p>Find your VPN address with <code class="inline">tailscale ip -4</code>,
+  then restart:</p>
+  <pre><button class="copy">Copy</button>docker compose up -d</pre>
+  <label class="chk"><input type="checkbox" data-step><span>Vault only reachable over the VPN</span></label>
+
+  <h2 class="step"><span class="num">7</span> Tell the group you're ready</h2>
+  <p>Send your VPN address to the group. Friends will add your spare room as
+  a backup target from their own machines. You're done — the machine can now
+  sit quietly on a shelf, doing its job.</p>
+  <label class="chk"><input type="checkbox" data-step><span>Group has my address &amp; first backup arrived</span></label>
+
+  <p class="muted" style="margin-top:2.5rem">Spareroom is a mutual-aid backup
+  project: everyone keeps a spare copy of each other's data, encrypted so
+  that spare rooms only ever hold locked boxes. See the project README for the
+  rules of the house.</p>
+</main>
+
+<script>
+  const boxes = [...document.querySelectorAll('input[data-step]')];
+  const bar = document.getElementById('bar');
+  const pct = document.getElementById('pct');
+  const steps = [...document.querySelectorAll('h2.step')];
+  const KEY = 'spareroom-node-setup';
+
+  function render() {
+    const done = boxes.filter(b => b.checked).length;
+    bar.value = done;
+    pct.textContent = Math.round(done / boxes.length * 100) + '% complete';
+    steps.forEach((h, i) => h.classList.toggle('done', boxes[i].checked));
+  }
+  boxes.forEach((b, i) => {
+    b.checked = localStorage.getItem(KEY + ':' + i) === '1';
+    b.addEventListener('change', () => {
+      localStorage.setItem(KEY + ':' + i, b.checked ? '1' : '0');
+      render();
+    });
+  });
+  render();
+
+  document.querySelectorAll('.copy').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const code = btn.parentElement.innerText.replace(/^Copy\s*/m, '').trim();
+      navigator.clipboard.writeText(code).then(() => {
+        btn.textContent = 'Copied!';
+        setTimeout(() => btn.textContent = 'Copy', 1500);
+      });
+    });
+  });
+</script>
+</body>
+</html>
