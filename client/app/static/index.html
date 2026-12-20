@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Spareroom</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+</style>
+</head>
+<body class="min-h-screen bg-stone-100 text-stone-800">
+<div class="max-w-2xl mx-auto px-4 py-6 pb-16">
+  <div class="flex items-center gap-3 mb-6">
+    <div class="w-11 h-11 rounded-2xl bg-stone-800 flex items-center justify-center text-2xl">🛏️</div>
+    <div>
+      <h1 class="text-xl font-semibold leading-tight">Spareroom</h1>
+      <p class="text-sm text-stone-500">Your data, in friends' spare rooms</p>
+    </div>
+    <div id="status-dot" class="ml-auto flex items-center gap-2 text-sm text-stone-500">
+      <span class="w-2 h-2 rounded-full bg-gray-300 inline-block"></span><span id="status-text">checking…</span>
+    </div>
+  </div>
+
+  <div id="warn" class="hidden mb-4 rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-800"></div>
+
+  <!-- HOME -->
+  <section id="view-home" class="space-y-4">
+    <div class="rounded-2xl bg-white border border-stone-200 p-5">
+      <p class="text-sm text-stone-500">Last backup</p>
+      <p id="last-backup" class="text-2xl font-semibold">—</p>
+      <p id="last-backup-sub" class="text-sm text-stone-500">&nbsp;</p>
+      <button id="btn-backup"
+        class="w-full mt-4 text-base py-4 rounded-xl bg-stone-800 text-white hover:bg-stone-900 disabled:opacity-50">
+        Back up now
+      </button>
+      <div id="backup-progress-wrap" class="hidden mt-3">
+        <div class="h-2 rounded-full bg-stone-200 overflow-hidden">
+          <div id="backup-progress" class="h-full bg-stone-800 transition-all" style="width:0%"></div>
+        </div>
+        <p id="backup-log" class="text-xs text-stone-500 mt-1 h-4 truncate"></p>
+      </div>
+      <p id="backup-done" class="hidden text-center text-sm text-green-700 mt-3"></p>
+    </div>
+
+    <div class="rounded-2xl bg-white border border-stone-200 p-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <p class="font-medium">Back up automatically</p>
+          <p class="text-sm text-stone-500">Every day at <input id="backup-time" type="time" value="14:00"
+            class="border rounded px-1 text-sm" /></p>
+        </div>
+        <input id="auto-switch" type="checkbox" class="w-10 h-6 accent-stone-800" />
+      </div>
+      <p class="text-xs text-stone-400 mt-3">
+        Next backup: <span id="next-backup">—</span> · sends only what changed
+      </p>
+    </div>
+
+    <div class="rounded-2xl bg-white border border-stone-200 p-5">
+      <p class="font-medium mb-1">What gets backed up</p>
+      <p id="backup-paths" class="text-sm text-stone-500 mb-2">—</p>
+      <input id="path-input" placeholder="Add a folder, e.g. C:\Users\you\Pictures"
+        class="w-full text-sm border rounded-lg px-3 py-2" />
+      <div id="path-buttons" class="flex flex-wrap gap-2 mt-2"></div>
+    </div>
+  </section>
+
+  <!-- RESTORE -->
+  <section id="view-restore" class="hidden space-y-4">
+    <div class="rounded-2xl bg-white border border-stone-200 p-5">
+      <p class="font-medium mb-1">Restore your files</p>
+      <p class="text-sm text-stone-500 mb-4">Pick a point in time, then bring your files back.</p>
+      <div id="snapshot-list" class="space-y-2"></div>
+      <input id="restore-target" value="restore-test"
+        class="hidden w-full text-sm border rounded-lg px-3 py-2 mt-3" />
+      <button id="btn-restore"
+        class="w-full mt-4 py-3 rounded-xl border border-stone-800 text-stone-800 disabled:opacity-40"
+        disabled>Restore to Downloads\restore-test</button>
+      <p id="restore-msg" class="hidden text-sm mt-3"></p>
+    </div>
+  </section>
+
+  <!-- SPARE ROOMS -->
+  <section id="view-rooms" class="hidden space-y-4">
+    <div class="rounded-2xl bg-white border border-stone-200 p-5">
+      <p class="font-medium mb-1">The group</p>
+      <p class="text-sm text-stone-500 mb-4">
+        Everyone keeps a locked copy of each other's data. Fair share, locked boxes.
+      </p>
+      <div id="room-list" class="space-y-3"></div>
+      <p class="text-xs text-stone-400 mt-4">
+        Freshness comes from each node's heartbeat; edit rooms in client/app/app-config.json.
+      </p>
+    </div>
+  </section>
+
+  <nav class="fixed bottom-0 left-0 right-0 bg-white border-t border-stone-200">
+    <div class="max-w-2xl mx-auto grid grid-cols-3 text-sm font-medium">
+      <button data-view="home" class="py-3 hover:bg-stone-50">Home</button>
+      <button data-view="restore" class="py-3 hover:bg-stone-50 border-l border-stone-100">Restore</button>
+      <button data-view="rooms" class="py-3 hover:bg-stone-50 border-l border-stone-100">Spare rooms</button>
+    </div>
+  </nav>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let cfg = null;
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  return r.json();
+}
+
+async function refresh() {
+  const st = await api("/api/status");
+  cfg = st.config;
+  if (!st.restic) warn("restic is not installed / not on PATH.");
+  if (!st.repository_configured)
+    warn("No spareroom.env or spareroom.env.ps1 found next to client/app - the app can't reach your vault.");
+  $("last-backup").textContent = st.last_backup ? st.last_backup.when : "Never";
+  $("last-backup-sub").textContent = st.last_backup
+    ? (st.last_backup.paths || []).join(", ") : "Run your first backup!";
+  $("auto-switch").checked = cfg.auto_daily;
+  $("backup-time").value = cfg.backup_time || "14:00";
+  $("backup-paths").textContent = (cfg.paths || []).join(", ");
+  $("path-buttons").innerHTML = "";
+  renderRooms(cfg.rooms || []);
+  renderSnapshots();
+}
+
+function warn(msg) {
+  $("warn").textContent = msg;
+  $("warn").classList.remove("hidden");
+}
+
+// ---- views
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+  ["home", "restore", "rooms"].forEach((v) => $("view-" + v).classList.add("hidden"));
+  $("view-" + b.dataset.view).classList.remove("hidden");
+}));
+
+// ---- backup
+$("btn-backup").addEventListener("click", async () => {
+  $("backup-done").classList.add("hidden");
+  $("backup-progress-wrap").classList.remove("hidden");
+  $("btn-backup").disabled = true;
+  $("btn-backup").textContent = "Backing up…";
+  await api("/api/backup", { method: "POST", body: JSON.stringify({}) });
+  const es = new EventSource("/api/backup/events");
+  es.onmessage = (e) => {
+    const s = JSON.parse(e.data);
+    $("backup-progress").style.width = s.percent + "%";
+    $("backup-log").textContent = (s.log.slice(-1)[0] || {}).text || "";
+    if (s.done && !s.running) {
+      es.close();
+      $("btn-backup").disabled = false;
+      $("btn-backup").textContent = "Back up now";
+      if (s.error || !s.summary) {
+        $("backup-done").textContent = "Backup failed: " + (s.error || "see console");
+        $("backup-done").className = "text-center text-sm text-red-700 mt-3";
+      } else {
+        const s2 = s.summary;
+        $("backup-done").textContent =
+          `Done! ${s2.files_new} new, ${s2.files_changed} changed of ${s2.total_files} files.`;
+        $("backup-done").className = "text-center text-sm text-green-700 mt-3";
+      }
+      $("backup-done").classList.remove("hidden");
+      refresh();
+    }
+  };
+});
+
+// ---- settings
+$("auto-switch").addEventListener("change", () =>
+  api("/api/config", { method: "POST", body: JSON.stringify({ auto_daily: $("auto-switch").checked }) }));
+$("backup-time").addEventListener("change", () =>
+  api("/api/config", { method: "POST", body: JSON.stringify({ backup_time: $("backup-time").value }) }));
+
+// ---- restore
+async function renderSnapshots() {
+  const d = await api("/api/snapshots");
+  const list = $("snapshot-list");
+  list.innerHTML = "";
+  if (d.error) { list.innerHTML = `<p class="text-sm text-red-700">${d.error}</p>`; return; }
+  d.snapshots.forEach((s, i) => {
+    const btn = document.createElement("button");
+    btn.className = "w-full text-left rounded-xl border border-stone-200 p-3 hover:border-stone-400" +
+      (i === 0 ? " border-stone-800 bg-stone-50" : "");
+    btn.innerHTML = `<div class="flex justify-between"><span class="font-medium">${s.when}</span>
+      <span class="text-xs text-stone-500">${s.paths.join(", ")}</span></div>`;
+    btn.addEventListener("click", () => {
+      list.querySelectorAll("button").forEach((b) => b.className =
+        "w-full text-left rounded-xl border border-stone-200 p-3 hover:border-stone-400");
+      btn.className = "w-full text-left rounded-xl border border-stone-800 bg-stone-50 p-3";
+      $("btn-restore").disabled = false;
+      $("btn-restore").dataset.id = s.id;
+    });
+    list.appendChild(btn);
+  });
+}
+
+$("btn-restore").addEventListener("click", async () => {
+  $("btn-restore").disabled = true;
+  $("btn-restore").textContent = "Restoring…";
+  const r = await api("/api/restore", {
+    method: "POST",
+    body: JSON.stringify({ id: $("btn-restore").dataset.id }),
+  });
+  const msg = $("restore-msg");
+  msg.textContent = r.ok ? "Restored to Downloads\\restore-test ✓" : "Failed: " + r.output;
+  msg.className = "text-sm mt-3 " + (r.ok ? "text-green-700" : "text-red-700");
+  msg.classList.remove("hidden");
+  $("btn-restore").textContent = "Restore to Downloads\\restore-test";
+});
+
+// ---- rooms
+function renderRooms(rooms) {
+  $("room-list").innerHTML = rooms.map((r) => `
+    <div class="rounded-xl border border-stone-200 p-3">
+      <div class="flex justify-between items-center">
+        <div><p class="font-medium">${r.name}</p>
+        <p class="text-xs text-stone-500">${r.note || ""}</p></div>
+      </div>
+    </div>`).join("") || "<p class='text-sm text-stone-500'>No rooms configured yet.</p>";
+}
+
+refresh();
+setInterval(refresh, 30000);
+</script>
+</body>
+</html>

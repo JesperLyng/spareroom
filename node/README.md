@@ -16,6 +16,13 @@ docker compose up -d   # picks up the new htpasswd
 Clients point restic at `rest:http://jesper@<node-ip>:8000/` (restic will
 prompt for the password).
 
+## Replication
+
+Laptops back up here over the LAN; this node then mirrors member repos
+to friends' nodes every 6h with keyless rsync (`replicator/` service).
+Ciphertext is shipped as-is - no data keys on the node, locked-box
+preserved. See `replicator/README.md`.
+
 ## Production hardening
 
 1. **Auth is on by default** — the official image enables basic auth and

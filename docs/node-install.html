@@ -149,6 +149,11 @@ sudo tailscale up</pre>
   <code class="inline">client/</code> folder; their backups will appear under
   <code class="inline">/srv/spareroom/&lt;name&gt;/</code>. You're done — the
   machine can now sit quietly on a shelf, doing its job.</p>
+  <p class="tip"><strong>Optional: help the fleet.</strong> Your node can also
+  mirror members' repos to other members' spare rooms automatically
+  (<code class="inline">node/replicator/</code>). It ships already-encrypted
+  files with rsync — you never hold anyone's keys. Ask the group before
+  enabling it.</p>
   <label class="chk"><input type="checkbox" data-step><span>First member backup arrived in my spare room</span></label>
 
   <h2>Client side (for members)</h2>

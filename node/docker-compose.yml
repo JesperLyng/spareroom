@@ -40,3 +40,24 @@ services:
     entrypoint: ["/bin/sh", "/scripts/heartbeat.sh"]
     environment:
       INTERVAL_SECONDS: "300"
+
+  # Replicator (keyless): mirrors member repos to friend nodes with rsync
+  # over SSH. No data keys on this node - ciphertext is shipped as-is, so
+  # the locked-box property survives replication. See replicator/README.md.
+  replicator:
+    image: alpine:3.20
+    container_name: spareroom-replicator
+    restart: unless-stopped
+    depends_on:
+      - rest-server
+    volumes:
+      - /srv/spareroom:/data
+      - /srv/spareroom/replication.conf:/etc/replication.conf:ro
+      - ./replicator:/scripts:ro
+      # SSH key for the destination nodes (read-only mount, root-owned):
+      - /srv/spareroom/replicator-ssh:/root/.ssh:ro
+    environment:
+      TZ: "Europe/Copenhagen"
+    entrypoint: >
+      /bin/sh -c "apk add --no-cache rsync openssh-client >/dev/null 2>&1 &&
+      while true; do sh /scripts/replicate.sh; sleep 6h; done"
