@@ -1,0 +1,17 @@
+{
+  "paths": [
+    "C:\\Users\\Jesper\\Documents"
+  ],
+  "excludes": [
+    "C:\\Users\\Jesper\\Documents\\Audacity4\\Plugins"
+  ],
+  "auto_daily": true,
+  "backup_time": "14:00",
+  "rooms": [
+    {
+      "name": "Jesper's spare room",
+      "member": "jesper",
+      "note": "Jesper - home"
+    }
+  ]
+}

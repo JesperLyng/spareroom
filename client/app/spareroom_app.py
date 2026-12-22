@@ -19,7 +19,7 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 PORT = 8420
 APP_DIR = Path(__file__).resolve().parent
@@ -29,6 +29,7 @@ CONFIG_FILE = APP_DIR / "app-config.json"
 
 DEFAULT_CONFIG = {
     "paths": ["~/Documents"],
+    "excludes": [],
     "auto_daily": True,
     "backup_time": "14:00",
     "rooms": [
@@ -110,6 +111,31 @@ def snapshots():
     return result, None
 
 
+
+def browse(path=None):
+    """List directories for the folder picker. Localhost-only app."""
+    home = str(Path.home())
+    if not path or not os.path.isdir(path):
+        path = home
+    dirs = []
+    try:
+        for name in sorted(os.listdir(path)):
+            full = os.path.join(path, name)
+            if os.path.isdir(full) and not name.startswith("."):
+                has_children = False
+                try:
+                    for child in os.scandir(full):
+                        if not child.name.startswith(".") and child.is_dir():
+                            has_children = True
+                            break
+                except (PermissionError, OSError):
+                    pass
+                dirs.append({"name": name, "path": full,
+                              "has_children": has_children})
+    except PermissionError:
+        pass
+    return {"current": path, "parent": os.path.dirname(path), "dirs": dirs[:200]}
+
 # ---------------------------------------------------------------- SSE backup
 
 class BackupState:
@@ -117,22 +143,49 @@ class BackupState:
         self.running = False
         self.log = []
         self.percent = 0
+        self.files_done = 0
+        self.files_total = 0
+        self.bytes_done = 0
+        self.bytes_total = 0
+        self.current = ""
         self.done = False
         self.error = None
         self.summary = None
 
-    def start(self, paths):
+    def start(self, paths, excludes=None):
         if self.running:
             return False
+        self.excludes = excludes or []
         self.running, self.log, self.percent = True, [], 0
+        self.files_done = self.files_total = 0
+        self.bytes_done = self.bytes_total = 0
+        self.current = ""
         self.done, self.error, self.summary = False, None, None
         threading.Thread(target=self._run, args=(paths,), daemon=True).start()
         return True
 
+    def progress_text(self):
+        """Human line: '1,234 / 5,678 files · 1.2 GB / 4.5 GB'."""
+        def mb(n):
+            gib = n / (1 << 30)
+            if gib >= 1:
+                return f"{gib:.1f} GB"
+            return f"{n / (1 << 20):.0f} MB"
+        parts = []
+        if self.files_total:
+            parts.append(f"{self.files_done:,} / {self.files_total:,} files")
+        if self.bytes_total:
+            parts.append(f"{mb(self.bytes_done)} / {mb(self.bytes_total)}")
+        if not parts:
+            return f"{self.percent}% - scanning…"
+        return " · ".join(parts)
+
     def _run(self, paths):
         try:
             proc = subprocess.Popen(
-                ["restic", "backup", "--json"] + paths,
+                ["restic", "backup", "--json"]
+                + [f"--exclude={e}" for e in self.excludes]
+                + paths,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace")
             for line in proc.stdout:
@@ -143,10 +196,19 @@ class BackupState:
                     continue
                 t = msg.get("message_type")
                 if t == "status":
-                    pct = msg.get("percent_done") or 0
-                    self.percent = round(pct * 100)
+                    # percent_done is per-file and jumpy; never let the
+                    # bar move backwards. The real picture is the
+                    # file/byte counters restic also reports.
+                    pct = round((msg.get("percent_done") or 0) * 100)
+                    if pct > self.percent:
+                        self.percent = pct
+                    self.files_done = msg.get("files_done", self.files_done)
+                    self.files_total = msg.get("files_total", self.files_total)
+                    self.bytes_done = msg.get("bytes_done", self.bytes_done)
+                    self.bytes_total = msg.get("bytes_total", self.bytes_total)
+                    self.current = msg.get("current_item", "") or self.current
                     self.log.append({
-                        "text": f"{self.percent}% - {msg.get('current_item', '')}",
+                        "text": self.progress_text(),
                     })
                 elif t == "summary":
                     self.summary = {
@@ -202,6 +264,10 @@ class Handler(BaseHTTPRequestHandler):
                 "last_backup": last,
                 "backup_running": STATE.running,
             })
+        elif path.startswith("/api/browse"):
+            qs = parse_qs(urlparse(self.path).query)
+            req_path = (qs.get("path") or [""])[0]
+            self._send(HTTPStatus.OK, browse(req_path))
         elif path == "/api/snapshots":
             snaps, err = snapshots()
             self._send(HTTPStatus.OK, {"snapshots": snaps or [], "error": err})
@@ -215,9 +281,10 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
         if path == "/api/backup":
-            paths = body.get("paths") or load_config()["paths"]
+            cfg = load_config()
+            paths = body.get("paths") or cfg["paths"]
             paths = [os.path.expanduser(p) for p in paths]
-            started = STATE.start(paths)
+            started = STATE.start(paths, cfg.get("excludes", []))
             self._send(HTTPStatus.OK, {"started": started})
         elif path == "/api/restore":
             snap = body.get("id", "latest")
@@ -241,6 +308,10 @@ class Handler(BaseHTTPRequestHandler):
             while not self.wfile.closed:
                 payload = {
                     "running": STATE.running, "percent": STATE.percent,
+                    "files_done": STATE.files_done, "files_total": STATE.files_total,
+                    "bytes_done": STATE.bytes_done, "bytes_total": STATE.bytes_total,
+                    "progress": STATE.progress_text(),
+                    "current": STATE.current,
                     "done": STATE.done, "error": STATE.error,
                     "summary": STATE.summary,
                     "log": STATE.log[-8:],

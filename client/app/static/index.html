@@ -38,7 +38,8 @@
         <div class="h-2 rounded-full bg-stone-200 overflow-hidden">
           <div id="backup-progress" class="h-full bg-stone-800 transition-all" style="width:0%"></div>
         </div>
-        <p id="backup-log" class="text-xs text-stone-500 mt-1 h-4 truncate"></p>
+        <p id="backup-progress-line" class="text-xs text-stone-500 mt-1">scanning…</p>
+        <p id="backup-current" class="text-xs text-stone-400 truncate h-4"></p>
       </div>
       <p id="backup-done" class="hidden text-center text-sm text-green-700 mt-3"></p>
     </div>
@@ -59,10 +60,27 @@
 
     <div class="rounded-2xl bg-white border border-stone-200 p-5">
       <p class="font-medium mb-1">What gets backed up</p>
-      <p id="backup-paths" class="text-sm text-stone-500 mb-2">—</p>
-      <input id="path-input" placeholder="Add a folder, e.g. C:\Users\you\Pictures"
-        class="w-full text-sm border rounded-lg px-3 py-2" />
-      <div id="path-buttons" class="flex flex-wrap gap-2 mt-2"></div>
+      <div id="path-buttons" class="flex flex-wrap gap-2 mb-3"></div>
+      <button id="btn-add-folder"
+        class="text-sm border rounded-lg px-3 py-2 hover:border-stone-800">
+        Choose folders…
+      </button>
+    </div>
+
+    <!-- folder tree dialog -->
+    <div id="picker" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl w-full max-w-lg p-4">
+        <p class="font-medium mb-1">Choose what to back up</p>
+        <p id="picker-path" class="text-xs text-stone-500 mb-2 truncate">—</p>
+        <div id="picker-list" class="h-72 overflow-y-auto border rounded-xl text-sm"></div>
+        <p id="picker-summary" class="text-xs text-stone-600 mt-2"></p>
+        <div class="flex justify-end gap-2 mt-3">
+          <button id="picker-cancel" class="text-sm px-3 py-2">Cancel</button>
+          <button id="picker-choose" class="text-sm bg-stone-800 text-white rounded-lg px-4 py-2">
+            Save
+          </button>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -124,11 +142,217 @@ async function refresh() {
     ? (st.last_backup.paths || []).join(", ") : "Run your first backup!";
   $("auto-switch").checked = cfg.auto_daily;
   $("backup-time").value = cfg.backup_time || "14:00";
-  $("backup-paths").textContent = (cfg.paths || []).join(", ");
   $("path-buttons").innerHTML = "";
+  (cfg.paths || []).forEach((p) => {
+    const b = document.createElement("span");
+    b.className = "inline-flex items-center gap-2 text-sm border rounded-full px-3 py-1";
+    const name = p.split(/[\\/]/).filter(Boolean).pop() || p;
+    b.innerHTML = `<span>📁 ${name}</span>`;
+    const x = document.createElement("button");
+    x.textContent = "✕";
+    x.className = "text-stone-400 hover:text-red-600";
+    x.onclick = () => {
+      cfg.paths = (cfg.paths || []).filter((q) => q !== p);
+      api("/api/config", { method: "POST", body: JSON.stringify({ paths: cfg.paths }) }).then(refresh);
+    };
+    b.appendChild(x);
+    $("path-buttons").appendChild(b);
+  });
+  (cfg.excludes || []).forEach((p) => {
+    const b = document.createElement("span");
+    b.className = "inline-flex items-center gap-2 text-sm border border-red-200 text-stone-500 rounded-full px-3 py-1";
+    const name = p.split(/[\\/]/).filter(Boolean).pop() || p;
+    b.innerHTML = `<span>🚫 ${name}</span>`;
+    const x = document.createElement("button");
+    x.textContent = "✕";
+    x.className = "text-stone-400 hover:text-green-700";
+    x.title = "Stop excluding this folder";
+    x.onclick = () => {
+      cfg.excludes = (cfg.excludes || []).filter((q) => q !== p);
+      api("/api/config", { method: "POST", body: JSON.stringify({ excludes: cfg.excludes }) }).then(refresh);
+    };
+    b.appendChild(x);
+    $("path-buttons").appendChild(b);
+  });
   renderRooms(cfg.rooms || []);
   renderSnapshots();
 }
+
+// ---- folder tree picker
+// Working state, saved on "Save": treeSel.paths = included folders,
+// treeSel.excludes = subfolders the user unticked under an included parent.
+let treeSel = { paths: [], excludes: [] };
+let treeRoot = null;
+const expanded = new Set();
+// anchor = the last-touched row: {path, delta} where delta is its
+// distance from the top of the scroll viewport when touched.
+let anchor = null;
+
+function setAnchor(path, el) {
+  anchor = { path: path, delta: el.offsetTop - $("picker-list").scrollTop };
+}
+
+function scrollToAnchor() {
+  if (!anchor) return;
+  const list = $("picker-list");
+  for (const r of list.querySelectorAll("[data-path]")) {
+    if (r.getAttribute("data-path") === anchor.path) {
+      list.scrollTop = Math.max(0, r.offsetTop - anchor.delta);
+      return;
+    }
+  }
+}
+
+// Cache folder listings per dialog session; cleared in pickerOpen().
+const dirCache = new Map();
+
+function browse(path) {
+  if (!dirCache.has(path))
+    dirCache.set(path, api("/api/browse?path=" + encodeURIComponent(path)));
+  return dirCache.get(path);
+}
+
+// is p included (itself or via an ancestor in paths, minus excludes)?
+function isIncluded(p) {
+  return treeSel.paths.some(
+    (q) => p === q || p.startsWith(q.endsWith("\\") || q.endsWith("/") ? q : q + "\\") ||
+           p.startsWith(q + "/"));
+}
+function isExcluded(p) {
+  return treeSel.excludes.includes(p) ||
+    treeSel.excludes.some((e) => p.startsWith(e));
+}
+function covered(p) { return isIncluded(p) && !isExcluded(p); }
+
+async function pickerOpen() {
+  dirCache.clear();   // fresh listings each time the dialog opens
+  treeSel = { paths: [...(cfg.paths || [])], excludes: [...(cfg.excludes || [])] };
+  $("picker").classList.remove("hidden");
+  await treeLoad(null);
+}
+
+async function treeLoad(p) {
+  const d = await api("/api/browse" + (p ? "?path=" + encodeURIComponent(p) : ""));
+  treeRoot = d.current;
+  $("picker-path").textContent = d.current;
+  renderTree();
+}
+
+// state machine for clicking a checkbox on path p:
+//  covered  -> untick: if p itself is in paths remove it; else exclude p
+//  excluded -> re-include (remove from excludes)
+//  off      -> add p to paths
+function toggle(p) {
+  if (covered(p)) {
+    const idx = treeSel.paths.indexOf(p);
+    if (idx >= 0) treeSel.paths.splice(idx, 1);
+    else if (!treeSel.excludes.includes(p)) treeSel.excludes.push(p);
+  } else if (isExcluded(p)) {
+    treeSel.excludes = treeSel.excludes.filter((e) => e !== p);
+    // also drop excludes that p now covers
+    treeSel.excludes = treeSel.excludes.filter((e) => !e.startsWith(p + "\\") && !e.startsWith(p + "/"));
+  } else {
+    treeSel.paths.push(p);
+    // includes shadow redundant child entries and inner excludes
+    treeSel.paths = treeSel.paths.filter((q) => q === p || !isUnder(q, p));
+    treeSel.excludes = treeSel.excludes.filter((e) => !isUnder(e, p));
+  }
+  renderTree();
+}
+function isUnder(child, parent) {
+  return child.startsWith(parent.endsWith("\\") || parent.endsWith("/") ? parent : parent + "\\") ||
+         child.startsWith(parent + "/");
+}
+
+function boxState(p) {
+  if (isExcluded(p)) return "excluded";       // minus mark
+  if (treeSel.paths.includes(p)) return "half"; // ticked with unticked children inside
+  if (isIncluded(p)) return "checked";
+  // not itself included: partially selected descendants?
+  const partial = treeSel.paths.some((q) => isUnder(q, p)) ||
+                  treeSel.excludes.some((e) => isUnder(e, p));
+  return partial ? "half" : "off";
+}
+
+function box(state) {
+  if (state === "checked")
+    return '<span class="inline-block w-4 h-4 rounded border border-stone-800 bg-stone-800 text-white text-[10px] leading-4 text-center">✓</span>';
+  if (state === "half")
+    return '<span class="inline-block w-4 h-4 rounded border border-stone-800 bg-stone-100 text-stone-800 text-[10px] leading-4 text-center">−</span>';
+  if (state === "excluded")
+    return '<span class="inline-block w-4 h-4 rounded border border-stone-300 bg-red-50 text-red-600 text-[10px] leading-4 text-center">−</span>';
+  return '<span class="inline-block w-4 h-4 rounded border border-stone-300 bg-white"></span>';
+}
+
+async function renderTree() {
+  const list = $("picker-list");
+  const scrollTop = list.scrollTop;
+  const rootRow = document.createElement("div");
+  rootRow.className = "flex items-center gap-2 px-2 py-1.5 hover:bg-stone-50 rounded cursor-pointer";
+  rootRow.innerHTML = box(boxState(treeRoot)) +
+    `<span class="font-medium">🏠 ${treeRoot.split(/[\\/]/).filter(Boolean).pop() || treeRoot}</span>`;
+  rootRow.setAttribute("data-path", treeRoot);
+  rootRow.onclick = () => { setAnchor(treeRoot, rootRow); toggle(treeRoot); };
+  // Build the COMPLETE tree (nested rows included) off-screen, then swap
+  // in one step so the old list - and its scroll - stays put until ready.
+  const d = await browse(treeRoot);
+  const children = await Promise.all(d.dirs.map((dir) => node(dir, 1)));
+  list.replaceChildren(rootRow, ...children);
+  list.scrollTop = scrollTop;
+  scrollToAnchor();
+  updateSummary();
+}
+
+async function node(dir, depth) {
+  const wrap = document.createElement("div");
+  const st = boxState(dir.path);
+  const isOpen = expanded.has(dir.path);
+  const arrow = dir.has_children
+    ? `<span class="w-4 text-stone-400 text-xs inline-block" data-arrow>${isOpen ? "▼" : "▶"}</span>`
+    : '<span class="w-4 inline-block"></span>';
+  const row = document.createElement("div");
+  row.className = "flex items-center gap-2 py-1.5 rounded cursor-pointer hover:bg-stone-50";
+  row.style.paddingLeft = depth * 16 + 8 + "px";
+  row.setAttribute("data-path", dir.path);
+  row.innerHTML = arrow + box(st) +
+    `<span class="truncate">📁 ${dir.name}</span>` +
+    (st === "excluded" ? '<span class="text-[10px] text-red-500 flex-none">excluded</span>' : "");
+  row.onclick = (ev) => {
+    setAnchor(dir.path, row);
+    const t = ev.target;
+    if (t.dataset && t.dataset.arrow !== undefined || (t.getAttribute && t.getAttribute("data-arrow") !== null)) {
+      // arrow click: expand/collapse
+      if (expanded.has(dir.path)) expanded.delete(dir.path); else expanded.add(dir.path);
+      renderTree();
+    } else {
+      toggle(dir.path);
+    }
+  };
+  wrap.appendChild(row);
+  if (isOpen && dir.has_children) {
+    // Await children BEFORE returning, so the row and its descendants
+    // all exist when the tree is swapped in (anchor can find them).
+    const cd = await browse(dir.path);
+    for (const c of cd.dirs) wrap.appendChild(await node(c, depth + 1));
+  }
+  return wrap;
+}
+
+function updateSummary() {
+  const n = treeSel.paths.length + treeSel.excludes.length;
+  $("picker-summary").textContent =
+    treeSel.paths.length + " folder(s) included" +
+    (treeSel.excludes.length ? ", " + treeSel.excludes.length + " excluded" : "");
+}
+
+$("btn-add-folder").addEventListener("click", pickerOpen);
+$("picker-cancel").addEventListener("click", () => $("picker").classList.add("hidden"));
+$("picker-choose").addEventListener("click", async () => {
+  await api("/api/config", { method: "POST",
+    body: JSON.stringify({ paths: treeSel.paths, excludes: treeSel.excludes }) });
+  $("picker").classList.add("hidden");
+  refresh();
+});
 
 function warn(msg) {
   $("warn").textContent = msg;
@@ -152,7 +376,8 @@ $("btn-backup").addEventListener("click", async () => {
   es.onmessage = (e) => {
     const s = JSON.parse(e.data);
     $("backup-progress").style.width = s.percent + "%";
-    $("backup-log").textContent = (s.log.slice(-1)[0] || {}).text || "";
+    $("backup-progress-line").textContent = s.progress || (s.percent + "%");
+    $("backup-current").textContent = s.running ? (s.current || "").split(/[\\/]/).pop() : "";
     if (s.done && !s.running) {
       es.close();
       $("btn-backup").disabled = false;
